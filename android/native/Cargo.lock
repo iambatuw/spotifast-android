@@ -1121,6 +1121,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "librespot-connect"
+version = "0.8.0"
+source = "git+https://github.com/crmne/librespot?rev=46053103d75932e3fa66250d794d4dd827e67c93#46053103d75932e3fa66250d794d4dd827e67c93"
+dependencies = [
+ "futures-util",
+ "librespot-core",
+ "librespot-playback",
+ "librespot-protocol",
+ "log",
+ "protobuf",
+ "rand 0.9.5",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "uuid",
+]
+
+[[package]]
 name = "librespot-core"
 version = "0.8.0"
 source = "git+https://github.com/crmne/librespot?rev=46053103d75932e3fa66250d794d4dd827e67c93#46053103d75932e3fa66250d794d4dd827e67c93"
@@ -2340,8 +2359,10 @@ name = "spotifast-android-native"
 version = "0.1.0"
 dependencies = [
  "jni",
+ "librespot-connect",
  "librespot-core",
  "librespot-playback",
+ "tokio",
 ]
 
 [[package]]
