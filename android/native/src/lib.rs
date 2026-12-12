@@ -11,6 +11,8 @@ use librespot_core::config::SessionConfig;
 
 #[cfg(target_os = "android")]
 pub mod audio;
+#[cfg(target_os = "android")]
+pub mod engine;
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_rocks_spotifast_android_MainActivity_nativeStatus(
