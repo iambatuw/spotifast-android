@@ -1,3 +1,17 @@
+# Spotifast Android (work in progress)
+
+This repository is an Android port of [Spotifast](https://github.com/crmne/spotifast).
+The `android/` directory contains an Android host and an initial Rust JNI
+library linked to Spotifast's librespot fork. **Spotify sign-in and playback
+do not work on Android yet.** The desktop source below is retained as a
+reference while its built-in player is adapted for Android.
+
+The target is a standalone Android player that does not require the Spotify
+Android app. It will require a Spotify Premium account. See
+[ANDROID_PORT.md](ANDROID_PORT.md) for the architecture and delivery milestones.
+
+## Upstream desktop project
+
 <p align="center">
   <img src="docs/assets/images/logo.svg" alt="Spotifast logo" width="88" height="88">
 </p>
