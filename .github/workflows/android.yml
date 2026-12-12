@@ -23,6 +23,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
+      - uses: android-actions/setup-android@v3
       - name: Install Android NDK
         run: sdkmanager "ndk;28.2.13676358"
       - name: Build Rust JNI library
