@@ -9,6 +9,7 @@ use std::ptr;
 use librespot_playback::audio_backend::{Sink, SinkError, SinkResult};
 use librespot_playback::convert::Converter;
 use librespot_playback::decoder::AudioPacket;
+use librespot_playback::mixer::VolumeGetter;
 
 const SAMPLE_RATE: i32 = 44_100;
 const CHANNELS: i32 = 2;
@@ -136,9 +137,18 @@ impl Drop for Output {
 }
 
 /// A librespot sink using Android's native shared audio output.
-#[derive(Default)]
 pub struct AndroidSink {
     output: Option<Output>,
+    volume: Box<dyn VolumeGetter + Send>,
+}
+
+impl AndroidSink {
+    pub fn new(volume: Box<dyn VolumeGetter + Send>) -> Self {
+        Self {
+            output: None,
+            volume,
+        }
+    }
 }
 
 impl Sink for AndroidSink {
@@ -159,7 +169,13 @@ impl Sink for AndroidSink {
             .samples()
             .map_err(|error| SinkError::OnWrite(error.to_string()))?;
         self.start()?;
-        let pcm = converter.f64_to_s16(samples);
+        let gain = self.volume.attenuation_factor().clamp(0.0, 1.0);
+        let pcm = if gain == 1.0 {
+            converter.f64_to_s16(samples)
+        } else {
+            let adjusted: Vec<_> = samples.iter().map(|sample| sample * gain).collect();
+            converter.f64_to_s16(&adjusted)
+        };
         self.output
             .as_mut()
             .ok_or_else(|| SinkError::NotConnected("AAudio is not open".into()))?
