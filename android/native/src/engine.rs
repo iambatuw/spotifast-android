@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use librespot_connect::{ConnectConfig, Spirc};
+use librespot_connect::{ConnectConfig, LoadRequest, LoadRequestOptions, Spirc};
 use librespot_core::{
     authentication::Credentials,
     config::{DeviceType, SessionConfig},
@@ -91,6 +91,22 @@ impl Engine {
 
     pub fn pause(&self) -> Result<(), String> {
         self.spirc.pause().map_err(|error| error.to_string())
+    }
+
+    pub fn play_uri(&self, uri: String) -> Result<(), String> {
+        if !uri.starts_with("spotify:") {
+            return Err("Enter a Spotify URI".into());
+        }
+        self.spirc.activate().map_err(|error| error.to_string())?;
+        self.spirc
+            .load(LoadRequest::from_context_uri(
+                uri,
+                LoadRequestOptions {
+                    start_playing: true,
+                    ..LoadRequestOptions::default()
+                },
+            ))
+            .map_err(|error| error.to_string())
     }
 
     pub fn shutdown(self) -> Result<(), String> {
