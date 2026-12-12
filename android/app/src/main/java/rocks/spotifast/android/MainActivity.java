@@ -20,8 +20,8 @@ public final class MainActivity extends Activity {
     private static native String nativeStatus();
     private static native String nativeConnect(String token, String name, String deviceId);
     private static native String nativePlayUri(String uri);
-    private static native String nativeResume();
-    private static native String nativePause();
+    static native String nativeResume();
+    static native String nativePause();
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TextView status;
@@ -64,14 +64,31 @@ public final class MainActivity extends Activity {
         Button connect = button(root, "Sign in for playback", spacing);
         connect.setEnabled(nativeAvailable);
         connect.setOnClickListener(view -> {
+            startForegroundService(new android.content.Intent(this, PlaybackService.class));
             status.setText("Opening Spotify sign-in...");
             OAuthFlow.authorize(this, (token, error) -> {
                 if (error != null) {
+                    stopService(new android.content.Intent(this, PlaybackService.class));
                     status.setText(error);
                     return;
                 }
                 status.setText("Connecting the built-in player...");
-                runNative(() -> nativeConnect(token, "Spotifast Android", deviceId()));
+                String id = deviceId();
+                worker.execute(() -> {
+                    String result = nativeConnect(token, "Spotifast Android", id);
+                    runOnUiThread(() -> {
+                        if ("OK".equals(result)) {
+                            android.content.Intent ready = new android.content.Intent(
+                                    this, PlaybackService.class);
+                            ready.setAction(PlaybackService.ACTION_CONNECTED);
+                            startService(ready);
+                            status.setText("Connected. Enter a Spotify URI to play.");
+                        } else {
+                            stopService(new android.content.Intent(this, PlaybackService.class));
+                            status.setText(result);
+                        }
+                    });
+                });
             });
         });
 
