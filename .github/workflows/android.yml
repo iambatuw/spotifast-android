@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
       - name: Install Android NDK
         run: |
           sdkmanager_path="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)"
@@ -39,10 +39,16 @@ jobs:
           export CC_aarch64_linux_android="$ndk_bin/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$ndk_bin/llvm-ar"
           cargo +stable build --release --locked --target aarch64-linux-android
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ndk_bin/x86_64-linux-android26-clang"
+          export CC_x86_64_linux_android="$ndk_bin/x86_64-linux-android26-clang"
+          export AR_x86_64_linux_android="$ndk_bin/llvm-ar"
+          cargo +stable build --release --locked --target x86_64-linux-android
       - name: Package Rust JNI library
         run: |
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
           cp android/native/target/aarch64-linux-android/release/libspotifast_android_native.so android/app/src/main/jniLibs/arm64-v8a/
+          mkdir -p android/app/src/main/jniLibs/x86_64
+          cp android/native/target/x86_64-linux-android/release/libspotifast_android_native.so android/app/src/main/jniLibs/x86_64/
       - name: Build Android debug APK
         working-directory: android
         run: ./gradlew assembleDebug
