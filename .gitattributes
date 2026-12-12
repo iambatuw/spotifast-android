@@ -4,5 +4,6 @@
 # So must the Cast root certificates and the Cast test chain.
 assets/cast/** binary
 src/testdata/cast/** binary
+android/gradlew text eol=lf
 # The shipped skins are checked against their sources byte for byte.
 assets/skins/** -text
