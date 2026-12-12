@@ -9,6 +9,8 @@ import android.widget.TextView;
 
 /** Android host for the future Rust playback library. */
 public final class MainActivity extends Activity {
+    private static native String nativeStatus();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -28,7 +30,12 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         TextView status = new TextView(this);
-        status.setText("The built-in player is being ported. Playback is not available yet.");
+        try {
+            System.loadLibrary("spotifast_android_native");
+            status.setText(nativeStatus());
+        } catch (UnsatisfiedLinkError error) {
+            status.setText("The Rust player library is not packaged. Playback is not available yet.");
+        }
         status.setTextSize(16);
         status.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams statusLayout = new LinearLayout.LayoutParams(
