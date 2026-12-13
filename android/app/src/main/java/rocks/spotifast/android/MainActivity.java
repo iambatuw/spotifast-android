@@ -90,16 +90,18 @@ public final class MainActivity extends Activity {
         play.setEnabled(nativeAvailable);
         play.setOnClickListener(view -> {
             String selectedUri = uri.getText().toString().trim();
-            runNative(() -> nativePlayUri(selectedUri));
+            runNative(() -> nativePlayUri(selectedUri), PlaybackService.ACTION_PLAYING);
         });
 
         Button pause = button(root, "Pause", spacing);
         pause.setEnabled(nativeAvailable);
-        pause.setOnClickListener(view -> runNative(MainActivity::nativePause));
+        pause.setOnClickListener(view -> runNative(
+                MainActivity::nativePause, PlaybackService.ACTION_PAUSED));
 
         Button resume = button(root, "Resume", spacing);
         resume.setEnabled(nativeAvailable);
-        resume.setOnClickListener(view -> runNative(MainActivity::nativeResume));
+        resume.setOnClickListener(view -> runNative(
+                MainActivity::nativeResume, PlaybackService.ACTION_PLAYING));
 
         signOut = button(root, "Sign out", spacing);
         signOut.setEnabled(false);
@@ -195,10 +197,20 @@ public final class MainActivity extends Activity {
         return id;
     }
 
-    private void runNative(Supplier<String> command) {
+    private void runNative(Supplier<String> command, String playbackAction) {
         worker.execute(() -> {
             String result = command.get();
-            runOnUiThread(() -> status.setText("OK".equals(result) ? "Command sent to Spotify Connect." : result));
+            runOnUiThread(() -> {
+                if ("OK".equals(result)) {
+                    android.content.Intent state = new android.content.Intent(
+                            this, PlaybackService.class);
+                    state.setAction(playbackAction);
+                    startService(state);
+                    status.setText("Command sent to Spotify Connect.");
+                } else {
+                    status.setText(result);
+                }
+            });
         });
     }
 
