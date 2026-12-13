@@ -26,8 +26,18 @@ final class OAuthFlow {
     private static final String CLIENT_ID = "65b708073fc0480ea92a077233ca87bd";
     private static final String REDIRECT_URI = "http://127.0.0.1:8898/login";
 
+    static final class Tokens {
+        final String accessToken;
+        final String refreshToken;
+
+        Tokens(String accessToken, String refreshToken) {
+            this.accessToken = accessToken;
+            this.refreshToken = refreshToken;
+        }
+    }
+
     interface Callback {
-        void complete(String accessToken, String error);
+        void complete(Tokens tokens, String error);
     }
 
     static void authorize(Activity activity, Callback callback) {
@@ -51,7 +61,7 @@ final class OAuthFlow {
                     .appendQueryParameter("show_dialog", "true")
                     .build();
             Thread worker = new Thread(() -> {
-                String token = null;
+                Tokens tokens = null;
                 String error = null;
                 try (ServerSocket server = listener; Socket browser = server.accept()) {
                     browser.setSoTimeout(5_000);
@@ -74,14 +84,14 @@ final class OAuthFlow {
                             + "Content-Length: " + page.length + "\r\nConnection: close\r\n\r\n";
                     browser.getOutputStream().write(headers.getBytes(StandardCharsets.US_ASCII));
                     browser.getOutputStream().write(page);
-                    token = exchange(code, verifier);
+                    tokens = exchange(code, verifier);
                 } catch (Exception exception) {
                     error = exception.getMessage() == null
                             ? "Spotify authorization failed" : exception.getMessage();
                 }
-                String resultToken = token;
+                Tokens resultTokens = tokens;
                 String resultError = error;
-                activity.runOnUiThread(() -> callback.complete(resultToken, resultError));
+                activity.runOnUiThread(() -> callback.complete(resultTokens, resultError));
             }, "spotify-playback-auth");
             worker.start();
             activity.startActivity(new Intent(Intent.ACTION_VIEW, authorization));
@@ -90,7 +100,23 @@ final class OAuthFlow {
         }
     }
 
-    private static String exchange(String code, String verifier) throws Exception {
+    private static Tokens exchange(String code, String verifier) throws Exception {
+        String body = "grant_type=authorization_code"
+                + "&client_id=" + encode(CLIENT_ID)
+                + "&code=" + encode(code)
+                + "&redirect_uri=" + encode(REDIRECT_URI)
+                + "&code_verifier=" + encode(verifier);
+        return requestToken(body, null);
+    }
+
+    static Tokens refresh(String refreshToken) throws Exception {
+        String body = "grant_type=refresh_token"
+                + "&client_id=" + encode(CLIENT_ID)
+                + "&refresh_token=" + encode(refreshToken);
+        return requestToken(body, refreshToken);
+    }
+
+    private static Tokens requestToken(String body, String previousRefreshToken) throws Exception {
         HttpURLConnection connection = (HttpURLConnection)
                 new URL("https://accounts.spotify.com/api/token").openConnection();
         connection.setRequestMethod("POST");
@@ -98,18 +124,13 @@ final class OAuthFlow {
         connection.setConnectTimeout(10_000);
         connection.setReadTimeout(10_000);
         connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-        String body = "grant_type=authorization_code"
-                + "&client_id=" + encode(CLIENT_ID)
-                + "&code=" + encode(code)
-                + "&redirect_uri=" + encode(REDIRECT_URI)
-                + "&code_verifier=" + encode(verifier);
         try {
             byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
             try (OutputStream output = connection.getOutputStream()) {
                 output.write(bytes);
             }
             if (connection.getResponseCode() != 200) {
-                throw new IllegalStateException("Spotify rejected the playback authorization");
+                throw new IllegalStateException("Spotify rejected the playback token request");
             }
             try (InputStream input = connection.getInputStream()) {
                 StringBuilder response = new StringBuilder();
@@ -122,11 +143,13 @@ final class OAuthFlow {
                         throw new IllegalStateException("Spotify token response is too large");
                     }
                 }
-                String token = new JSONObject(response.toString()).getString("access_token");
+                JSONObject payload = new JSONObject(response.toString());
+                String token = payload.getString("access_token");
                 if (token.isEmpty()) {
                     throw new IllegalStateException("Spotify returned no playback token");
                 }
-                return token;
+                String refreshToken = payload.optString("refresh_token", previousRefreshToken);
+                return new Tokens(token, refreshToken);
             }
         } finally {
             connection.disconnect();
