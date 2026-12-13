@@ -24,7 +24,7 @@ use crate::audio::AndroidSink;
 pub struct Engine {
     runtime: Runtime,
     spirc: Spirc,
-    _task: JoinHandle<()>,
+    task: JoinHandle<()>,
     _player: Arc<Player>,
     _mixer: Arc<dyn Mixer>,
     _session: Session,
@@ -78,7 +78,7 @@ impl Engine {
         Ok(Self {
             runtime,
             spirc,
-            _task: task,
+            task,
             _player: player,
             _mixer: mixer,
             _session: session,
@@ -111,5 +111,11 @@ impl Engine {
 
     pub fn shutdown(self) -> Result<(), String> {
         self.spirc.shutdown().map_err(|error| error.to_string())
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.task.abort();
     }
 }
