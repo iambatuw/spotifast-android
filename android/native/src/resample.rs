@@ -1,8 +1,8 @@
 //! Sample rate conversion for an output that will not take 44.1 kHz.
 //!
-//! Spotify audio is stereo 44.1 kHz, but many shared Windows devices run at
-//! 48 kHz. rodio resets its resampler at each chunk boundary, which can cause
-//! crackle. This converter preserves state across chunks.
+//! Adapted from Spotifast's MIT-licensed desktop resampler. Spotify audio is
+//! stereo 44.1 kHz, but an Android output stream may use another rate. This
+//! converter preserves state across chunks to avoid audible discontinuities.
 //!
 //! It uses a polyphase windowed-sinc filter and computes only the taps needed
 //! for each output sample.
