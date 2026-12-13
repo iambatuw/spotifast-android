@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One-time Spotify playback authorization using the desktop client's PKCE flow. */
 final class OAuthFlow {
@@ -43,8 +44,6 @@ final class OAuthFlow {
 
     static void authorize(Activity activity, Callback callback) {
         try {
-            ServerSocket listener = new ServerSocket(8898, 1, InetAddress.getByName("127.0.0.1"));
-            listener.setSoTimeout(600_000);
             String verifier = randomToken(48);
             String state = randomToken(24);
             byte[] challengeBytes = MessageDigest.getInstance("SHA-256")
@@ -64,7 +63,21 @@ final class OAuthFlow {
             Thread worker = new Thread(() -> {
                 Tokens tokens = null;
                 String error = null;
-                try (ServerSocket server = listener) {
+                AtomicBoolean browserLaunchFailed = new AtomicBoolean();
+                try (ServerSocket server = new ServerSocket(
+                        8898, 1, InetAddress.getByName("127.0.0.1"))) {
+                    server.setSoTimeout(600_000);
+                    activity.runOnUiThread(() -> {
+                        try {
+                            activity.startActivity(new Intent(Intent.ACTION_VIEW, authorization));
+                        } catch (Exception exception) {
+                            browserLaunchFailed.set(true);
+                            try {
+                                server.close();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    });
                     while (true) {
                         try (Socket browser = server.accept()) {
                             browser.setSoTimeout(5_000);
@@ -92,7 +105,8 @@ final class OAuthFlow {
                         }
                     }
                 } catch (Exception exception) {
-                    error = exception.getMessage() == null
+                    error = browserLaunchFailed.get() ? "Could not open Spotify authorization"
+                            : exception.getMessage() == null
                             ? "Spotify authorization failed" : exception.getMessage();
                 }
                 Tokens resultTokens = tokens;
@@ -100,7 +114,6 @@ final class OAuthFlow {
                 activity.runOnUiThread(() -> callback.complete(resultTokens, resultError));
             }, "spotify-playback-auth");
             worker.start();
-            activity.startActivity(new Intent(Intent.ACTION_VIEW, authorization));
         } catch (Exception exception) {
             callback.complete(null, "Could not start Spotify authorization");
         }
