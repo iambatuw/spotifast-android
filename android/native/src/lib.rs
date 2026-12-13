@@ -19,6 +19,9 @@ use jni::objects::JString;
 pub mod audio;
 #[cfg(target_os = "android")]
 pub mod engine;
+#[cfg(target_os = "android")]
+#[path = "../../../src/resample.rs"]
+mod resample;
 
 #[cfg(target_os = "android")]
 static ENGINE: OnceLock<Mutex<Option<engine::Engine>>> = OnceLock::new();
