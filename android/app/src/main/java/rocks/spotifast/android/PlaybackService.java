@@ -38,6 +38,7 @@ public final class PlaybackService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        System.loadLibrary("spotifast_android_native");
         NotificationManager notifications = getSystemService(NotificationManager.class);
         notifications.createNotificationChannel(new NotificationChannel(
                 CHANNEL_ID, "Spotifast playback", NotificationManager.IMPORTANCE_LOW));
@@ -49,14 +50,24 @@ public final class PlaybackService extends Service {
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
-                worker.execute(MainActivity::nativeResume);
-                setState(PlaybackState.STATE_PLAYING);
+                if (connected) {
+                    worker.execute(() -> {
+                        if ("OK".equals(MainActivity.nativeResume())) {
+                            setState(PlaybackState.STATE_PLAYING);
+                        }
+                    });
+                }
             }
 
             @Override
             public void onPause() {
-                worker.execute(MainActivity::nativePause);
-                setState(PlaybackState.STATE_PAUSED);
+                if (connected) {
+                    worker.execute(() -> {
+                        if ("OK".equals(MainActivity.nativePause())) {
+                            setState(PlaybackState.STATE_PAUSED);
+                        }
+                    });
+                }
             }
         });
         mediaSession.setActive(true);
@@ -71,7 +82,7 @@ public final class PlaybackService extends Service {
             audioManager.requestAudioFocus(focusRequest);
             showNotification();
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void setState(int state) {
