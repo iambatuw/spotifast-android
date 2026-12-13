@@ -7,6 +7,7 @@ import android.net.Uri;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -63,28 +64,33 @@ final class OAuthFlow {
             Thread worker = new Thread(() -> {
                 Tokens tokens = null;
                 String error = null;
-                try (ServerSocket server = listener; Socket browser = server.accept()) {
-                    browser.setSoTimeout(5_000);
-                    String request = new BufferedReader(new InputStreamReader(
-                            browser.getInputStream(), StandardCharsets.US_ASCII)).readLine();
-                    if (request == null || request.length() > 8192 || !request.startsWith("GET ")) {
-                        throw new IllegalStateException("Invalid Spotify callback");
+                try (ServerSocket server = listener) {
+                    while (true) {
+                        try (Socket browser = server.accept()) {
+                            browser.setSoTimeout(5_000);
+                            String request = readRequestLine(browser.getInputStream());
+                            String[] parts = request.split(" ", 3);
+                            if (parts.length < 2 || !"GET".equals(parts[0])
+                                    || !parts[1].startsWith("/")) {
+                                reply(browser, 400, "Invalid callback request");
+                                continue;
+                            }
+                            Uri callbackUri = Uri.parse("http://127.0.0.1" + parts[1]);
+                            if (!"/login".equals(callbackUri.getPath())) {
+                                reply(browser, 404, "Not found");
+                                continue;
+                            }
+                            String code = callbackUri.getQueryParameter("code");
+                            if (!state.equals(callbackUri.getQueryParameter("state"))
+                                    || code == null || code.isEmpty()) {
+                                reply(browser, 400, "Spotify authorization was rejected");
+                                throw new IllegalStateException("Spotify authorization was rejected");
+                            }
+                            reply(browser, 200, "Spotify sign-in is complete. Return to Spotifast Android.");
+                            tokens = exchange(code, verifier);
+                            break;
+                        }
                     }
-                    String target = request.split(" ", 3)[1];
-                    Uri callbackUri = Uri.parse("http://127.0.0.1" + target);
-                    String code = callbackUri.getQueryParameter("code");
-                    if (!"/login".equals(callbackUri.getPath())
-                            || !state.equals(callbackUri.getQueryParameter("state"))
-                            || code == null || code.isEmpty()) {
-                        throw new IllegalStateException("Spotify authorization was rejected");
-                    }
-                    byte[] page = "Spotify sign-in is complete. Return to Spotifast Android."
-                            .getBytes(StandardCharsets.UTF_8);
-                    String headers = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
-                            + "Content-Length: " + page.length + "\r\nConnection: close\r\n\r\n";
-                    browser.getOutputStream().write(headers.getBytes(StandardCharsets.US_ASCII));
-                    browser.getOutputStream().write(page);
-                    tokens = exchange(code, verifier);
                 } catch (Exception exception) {
                     error = exception.getMessage() == null
                             ? "Spotify authorization failed" : exception.getMessage();
@@ -98,6 +104,29 @@ final class OAuthFlow {
         } catch (Exception exception) {
             callback.complete(null, "Could not start Spotify authorization");
         }
+    }
+
+    private static String readRequestLine(InputStream input) throws Exception {
+        ByteArrayOutputStream line = new ByteArrayOutputStream();
+        while (line.size() < 8192) {
+            int next = input.read();
+            if (next == -1 || next == '\n') {
+                return line.toString("US-ASCII");
+            }
+            if (next != '\r') {
+                line.write(next);
+            }
+        }
+        throw new IllegalStateException("Spotify callback is too long");
+    }
+
+    private static void reply(Socket browser, int code, String message) throws Exception {
+        byte[] page = message.getBytes(StandardCharsets.UTF_8);
+        String headers = "HTTP/1.1 " + code + (code == 200 ? " OK" : " Error")
+                + "\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                + "Content-Length: " + page.length + "\r\nConnection: close\r\n\r\n";
+        browser.getOutputStream().write(headers.getBytes(StandardCharsets.US_ASCII));
+        browser.getOutputStream().write(page);
     }
 
     private static Tokens exchange(String code, String verifier) throws Exception {
