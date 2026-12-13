@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.session.MediaSession;
@@ -20,6 +21,8 @@ import java.util.concurrent.Executors;
 /** Keeps the native player alive and exposes basic system media controls. */
 public final class PlaybackService extends Service {
     public static final String ACTION_CONNECTED = "rocks.spotifast.android.CONNECTED";
+    public static final String ACTION_PLAYING = "rocks.spotifast.android.PLAYING";
+    public static final String ACTION_PAUSED = "rocks.spotifast.android.PAUSED";
     private static final String CHANNEL_ID = "spotifast_playback";
     private static final int NOTIFICATION_ID = 1;
 
@@ -27,7 +30,10 @@ public final class PlaybackService extends Service {
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
         if (change == AudioManager.AUDIOFOCUS_LOSS
                 || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            worker.execute(MainActivity::nativePause);
+            worker.execute(() -> {
+                MainActivity.nativePause();
+                setState(PlaybackState.STATE_PAUSED);
+            });
         }
     };
     private MediaSession mediaSession;
@@ -44,16 +50,23 @@ public final class PlaybackService extends Service {
                 CHANNEL_ID, "Spotifast playback", NotificationManager.IMPORTANCE_LOW));
         audioManager = getSystemService(AudioManager.class);
         focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build())
                 .setOnAudioFocusChangeListener(focusListener)
                 .build();
         mediaSession = new MediaSession(this, "Spotifast Android");
         mediaSession.setCallback(new MediaSession.Callback() {
             @Override
             public void onPlay() {
-                if (connected) {
+                if (connected && audioManager.requestAudioFocus(focusRequest)
+                        == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                     worker.execute(() -> {
                         if ("OK".equals(MainActivity.nativeResume())) {
                             setState(PlaybackState.STATE_PLAYING);
+                        } else {
+                            audioManager.abandonAudioFocusRequest(focusRequest);
                         }
                     });
                 }
@@ -66,6 +79,7 @@ public final class PlaybackService extends Service {
                         if ("OK".equals(MainActivity.nativePause())) {
                             setState(PlaybackState.STATE_PAUSED);
                         }
+                        audioManager.abandonAudioFocusRequest(focusRequest);
                     });
                 }
             }
@@ -79,8 +93,18 @@ public final class PlaybackService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_CONNECTED.equals(intent.getAction())) {
             connected = true;
-            audioManager.requestAudioFocus(focusRequest);
             showNotification();
+        } else if (intent != null && connected && ACTION_PLAYING.equals(intent.getAction())) {
+            if (audioManager.requestAudioFocus(focusRequest)
+                    == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                setState(PlaybackState.STATE_PLAYING);
+            } else {
+                worker.execute(MainActivity::nativePause);
+                setState(PlaybackState.STATE_PAUSED);
+            }
+        } else if (intent != null && connected && ACTION_PAUSED.equals(intent.getAction())) {
+            setState(PlaybackState.STATE_PAUSED);
+            audioManager.abandonAudioFocusRequest(focusRequest);
         }
         return START_NOT_STICKY;
     }
