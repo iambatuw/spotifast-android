@@ -1,14 +1,26 @@
 # Spotifast Android (work in progress)
 
 This repository is an Android port of [Spotifast](https://github.com/crmne/spotifast).
-The `android/` directory contains an Android host and an initial Rust JNI
-library linked to Spotifast's librespot fork. **Spotify sign-in and playback
-do not work on Android yet.** The desktop source below is retained as a
-reference while its built-in player is adapted for Android.
+The `android/` directory contains an Android host, a Rust JNI library linked to
+Spotifast's librespot fork, a native AAudio sink, and an experimental Spotify
+Connect flow. **Spotify streaming has not been verified with a Premium
+account.** The desktop source below is retained as a reference while its
+built-in player is adapted for Android.
 
 The target is a standalone Android player that does not require the Spotify
 Android app. It will require a Spotify Premium account. See
 [ANDROID_PORT.md](ANDROID_PORT.md) for the architecture and delivery milestones.
+
+## Android build
+
+The [Android workflow](https://github.com/iambatuw/spotifast-android/actions/workflows/android.yml)
+cross-compiles ARM64 and x86_64 Rust libraries and uploads a debug APK. The APK
+launches in an emulator and loads the JNI library. It is an experimental build,
+not a verified music player.
+
+Running `android/gradlew assembleDebug` locally builds the Java host only unless
+the Rust libraries have first been placed in `android/app/src/main/jniLibs/`.
+The app displays this limitation on its start screen when the library is absent.
 
 ## Upstream desktop project
 
