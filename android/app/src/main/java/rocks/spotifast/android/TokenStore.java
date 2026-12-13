@@ -41,10 +41,13 @@ final class TokenStore {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key);
         byte[] encrypted = cipher.doFinal(refreshToken.getBytes(StandardCharsets.UTF_8));
-        preferences(context).edit()
+        boolean stored = preferences(context).edit()
                 .putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
                 .putString("token", Base64.encodeToString(encrypted, Base64.NO_WRAP))
-                .apply();
+                .commit();
+        if (!stored) {
+            throw new IllegalStateException("Could not save the encrypted playback token");
+        }
     }
 
     static String load(Context context) {
