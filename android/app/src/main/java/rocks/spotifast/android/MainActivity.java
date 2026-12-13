@@ -22,9 +22,11 @@ public final class MainActivity extends Activity {
     private static native String nativePlayUri(String uri);
     static native String nativeResume();
     static native String nativePause();
+    private static native String nativeDisconnect();
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TextView status;
+    private Button signOut;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,6 +66,7 @@ public final class MainActivity extends Activity {
         Button connect = button(root, "Sign in for playback", spacing);
         connect.setEnabled(nativeAvailable);
         connect.setOnClickListener(view -> {
+            signOut.setEnabled(false);
             startForegroundService(new android.content.Intent(this, PlaybackService.class));
             status.setText("Opening Spotify sign-in...");
             OAuthFlow.authorize(this, (tokens, error) -> {
@@ -97,6 +100,18 @@ public final class MainActivity extends Activity {
         Button resume = button(root, "Resume", spacing);
         resume.setEnabled(nativeAvailable);
         resume.setOnClickListener(view -> runNative(MainActivity::nativeResume));
+
+        signOut = button(root, "Sign out", spacing);
+        signOut.setEnabled(false);
+        signOut.setOnClickListener(view -> worker.execute(() -> {
+            nativeDisconnect();
+            TokenStore.clear(this);
+            runOnUiThread(() -> {
+                stopService(new android.content.Intent(this, PlaybackService.class));
+                signOut.setEnabled(false);
+                status.setText("Signed out. Playback access was removed from this device.");
+            });
+        }));
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
@@ -150,8 +165,10 @@ public final class MainActivity extends Activity {
                             this, PlaybackService.class);
                     ready.setAction(PlaybackService.ACTION_CONNECTED);
                     startService(ready);
+                    signOut.setEnabled(true);
                 } else {
                     stopService(new android.content.Intent(this, PlaybackService.class));
+                    signOut.setEnabled(false);
                 }
                 status.setText(displayMessage);
             });
