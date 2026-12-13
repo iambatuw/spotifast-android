@@ -66,29 +66,13 @@ public final class MainActivity extends Activity {
         connect.setOnClickListener(view -> {
             startForegroundService(new android.content.Intent(this, PlaybackService.class));
             status.setText("Opening Spotify sign-in...");
-            OAuthFlow.authorize(this, (token, error) -> {
+            OAuthFlow.authorize(this, (tokens, error) -> {
                 if (error != null) {
                     stopService(new android.content.Intent(this, PlaybackService.class));
                     status.setText(error);
                     return;
                 }
-                status.setText("Connecting the built-in player...");
-                String id = deviceId();
-                worker.execute(() -> {
-                    String result = nativeConnect(token, "Spotifast Android", id);
-                    runOnUiThread(() -> {
-                        if ("OK".equals(result)) {
-                            android.content.Intent ready = new android.content.Intent(
-                                    this, PlaybackService.class);
-                            ready.setAction(PlaybackService.ACTION_CONNECTED);
-                            startService(ready);
-                            status.setText("Connected. Enter a Spotify URI to play.");
-                        } else {
-                            stopService(new android.content.Intent(this, PlaybackService.class));
-                            status.setText(result);
-                        }
-                    });
-                });
+                connectTokens(tokens);
             });
         });
 
@@ -117,6 +101,61 @@ public final class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
+        if (nativeAvailable) {
+            restoreSession();
+        }
+    }
+
+    private void restoreSession() {
+        worker.execute(() -> {
+            String refreshToken = TokenStore.load(this);
+            if (refreshToken == null) {
+                return;
+            }
+            runOnUiThread(() -> {
+                startForegroundService(new android.content.Intent(this, PlaybackService.class));
+                status.setText("Restoring Spotify playback access...");
+            });
+            try {
+                OAuthFlow.Tokens tokens = OAuthFlow.refresh(refreshToken);
+                runOnUiThread(() -> connectTokens(tokens));
+            } catch (Exception error) {
+                TokenStore.clear(this);
+                runOnUiThread(() -> {
+                    stopService(new android.content.Intent(this, PlaybackService.class));
+                    status.setText("Saved Spotify access expired. Sign in again.");
+                });
+            }
+        });
+    }
+
+    private void connectTokens(OAuthFlow.Tokens tokens) {
+        status.setText("Connecting the built-in player...");
+        String id = deviceId();
+        worker.execute(() -> {
+            String result = nativeConnect(tokens.accessToken, "Spotifast Android", id);
+            String message = result;
+            if ("OK".equals(result)) {
+                try {
+                    TokenStore.save(this, tokens.refreshToken);
+                    message = "Connected. Enter a Spotify URI to play.";
+                } catch (Exception error) {
+                    message = "Connected, but secure sign-in storage is unavailable.";
+                }
+            }
+            String displayMessage = message;
+            runOnUiThread(() -> {
+                if ("OK".equals(result)) {
+                    android.content.Intent ready = new android.content.Intent(
+                            this, PlaybackService.class);
+                    ready.setAction(PlaybackService.ACTION_CONNECTED);
+                    startService(ready);
+                } else {
+                    stopService(new android.content.Intent(this, PlaybackService.class));
+                }
+                status.setText(displayMessage);
+            });
+        });
     }
 
     private Button button(LinearLayout root, String label, int spacing) {
