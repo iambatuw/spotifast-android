@@ -11,6 +11,8 @@ use librespot_playback::convert::Converter;
 use librespot_playback::decoder::AudioPacket;
 use librespot_playback::mixer::VolumeGetter;
 
+use crate::resample::Resampler;
+
 const SAMPLE_RATE: i32 = 44_100;
 const CHANNELS: i32 = 2;
 const PCM_I16: i32 = 1;
@@ -53,6 +55,7 @@ unsafe extern "C" {
 
 struct Output {
     stream: *mut AAudioStream,
+    sample_rate: u32,
 }
 
 impl Output {
@@ -77,15 +80,19 @@ impl Output {
                 "AAudio stream failed: {result}"
             )));
         }
-        let output = Self { stream };
+        let sample_rate = unsafe { AAudioStream_getSampleRate(stream) };
+        let output = Self {
+            stream,
+            sample_rate: sample_rate.max(0) as u32,
+        };
         let matches_format = unsafe {
-            AAudioStream_getSampleRate(stream) == SAMPLE_RATE
+            sample_rate > 0
                 && AAudioStream_getChannelCount(stream) == CHANNELS
                 && AAudioStream_getFormat(stream) == PCM_I16
         };
         if !matches_format {
             return Err(SinkError::InvalidParams(
-                "AAudio did not provide 44.1 kHz stereo PCM16 output".into(),
+                "AAudio did not provide stereo PCM16 output".into(),
             ));
         }
         let result = unsafe { AAudioStream_requestStart(stream) };
@@ -139,6 +146,7 @@ impl Drop for Output {
 /// A librespot sink using Android's native shared audio output.
 pub struct AndroidSink {
     output: Option<Output>,
+    resampler: Option<Resampler>,
     volume: Box<dyn VolumeGetter + Send>,
 }
 
@@ -146,6 +154,7 @@ impl AndroidSink {
     pub fn new(volume: Box<dyn VolumeGetter + Send>) -> Self {
         Self {
             output: None,
+            resampler: None,
             volume,
         }
     }
@@ -154,13 +163,17 @@ impl AndroidSink {
 impl Sink for AndroidSink {
     fn start(&mut self) -> SinkResult<()> {
         if self.output.is_none() {
-            self.output = Some(Output::open()?);
+            let output = Output::open()?;
+            self.resampler =
+                Resampler::new(SAMPLE_RATE as u32, output.sample_rate, CHANNELS as usize);
+            self.output = Some(output);
         }
         Ok(())
     }
 
     fn stop(&mut self) -> SinkResult<()> {
         self.output = None;
+        self.resampler = None;
         Ok(())
     }
 
@@ -170,12 +183,17 @@ impl Sink for AndroidSink {
             .map_err(|error| SinkError::OnWrite(error.to_string()))?;
         self.start()?;
         let gain = self.volume.attenuation_factor().clamp(0.0, 1.0);
-        let pcm = if gain == 1.0 {
-            converter.f64_to_s16(samples)
-        } else {
-            let adjusted: Vec<_> = samples.iter().map(|sample| sample * gain).collect();
-            converter.f64_to_s16(&adjusted)
-        };
+        let mut output_samples = converter.f64_to_f32(samples);
+        if gain != 1.0 {
+            for sample in &mut output_samples {
+                *sample *= gain as f32;
+            }
+        }
+        if let Some(resampler) = &mut self.resampler {
+            output_samples = resampler.process(&output_samples);
+        }
+        let converted: Vec<f64> = output_samples.iter().map(|sample| *sample as f64).collect();
+        let pcm = converter.f64_to_s16(&converted);
         self.output
             .as_mut()
             .ok_or_else(|| SinkError::NotConnected("AAudio is not open".into()))?
