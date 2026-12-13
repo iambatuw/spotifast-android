@@ -2,7 +2,18 @@
 
 This repository starts from Spotifast 0.18.0. Its desktop application is kept as
 the reference implementation while the Android application is developed in
-`android/`. The Android app is not yet a working music player.
+`android/`. The Android app has an experimental playback path, but Spotify
+streaming has not been verified with a Premium account.
+
+## Current verification
+
+- ARM64 and x86_64 native libraries compile in GitHub Actions, and the debug
+  APK is assembled with both libraries.
+- The APK launches in an x86_64 Android emulator and calls Rust through JNI.
+- The sign-in button starts a foreground media service and opens the browser.
+- Spotify authorization, Connect registration, audio playback, token renewal,
+  and playback after interruption still need an end-to-end Premium account test.
+- The URI field is a temporary diagnostic control, not the finished library UI.
 
 ## Playback design
 
